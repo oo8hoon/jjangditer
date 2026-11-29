@@ -296,11 +296,68 @@
     return true;
   }
 
-  function posFromEvent(e) {
+
+  /* ---------- 끌다가 가장자리에 닿으면 저절로 스크롤 ---------- */
+  let autoTimer = null;        // 저절로 스크롤 중
+  let lastPoint = null;        // 마지막 마우스 자리 (화면 기준)
+
+  const EDGE = 20;             // 가장자리로 치는 너비(px)
+  const TICK = 40;             // 얼마나 자주 밀지(ms)
+
+  function stopAutoScroll() {
+    if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
+  }
+
+  /** 가장자리 밖으로 얼마나 나갔는지 (안쪽이면 0) */
+  function edgeOver(p) {
+    const b = ta.getBoundingClientRect();
+    return {
+      dy: p.y < b.top + EDGE ? p.y - (b.top + EDGE)
+        : p.y > b.bottom - EDGE ? p.y - (b.bottom - EDGE) : 0,
+      dx: p.x < b.left + EDGE ? p.x - (b.left + EDGE)
+        : p.x > b.right - EDGE ? p.x - (b.right - EDGE) : 0
+    };
+  }
+
+  /** 멀리 나갈수록 빨리 (한 번에 1~5줄) */
+  function speed(v) {
+    const n = Math.min(5, Math.max(1, Math.round(Math.abs(v) / 16)));
+    return v < 0 ? -n : n;
+  }
+
+  function autoScrollStep() {
+    if (!dragging || !rect || !lastPoint || !ta) { stopAutoScroll(); return; }
+    const m = metrics();
+    const o = edgeOver(lastPoint);
+    if (!o.dy && !o.dx) { stopAutoScroll(); return; }
+
+    if (o.dy) ta.scrollTop += speed(o.dy) * m.lh;
+    if (o.dx) ta.scrollLeft += speed(o.dx) * m.cw * 2;
+
+    // 밀린 만큼 잡은 끝도 따라간다
+    const p = posFromPoint(lastPoint.x, lastPoint.y);
+    rect.l2 = p.line;
+    rect.c2 = p.col;
+    drawRect();
+  }
+
+  /** 가장자리에 닿았으면 돌리고, 안으로 들어오면 멈춘다 */
+  function autoScroll(p) {
+    lastPoint = p;
+    const o = edgeOver(p);
+    if (o.dy || o.dx) {
+      if (!autoTimer) autoTimer = setInterval(autoScrollStep, TICK);
+    } else stopAutoScroll();
+  }
+
+  function posFromEvent(e) { return posFromPoint(e.clientX, e.clientY); }
+
+  /** 화면 위의 한 점이 몇 번째 줄 · 몇 번째 칸인지 */
+  function posFromPoint(cx, cy) {
     const m = metrics();
     const box = ta.getBoundingClientRect();
-    const x = e.clientX - box.left + ta.scrollLeft - m.padL;
-    const y = e.clientY - box.top + ta.scrollTop - m.padT;
+    const x = cx - box.left + ta.scrollLeft - m.padL;
+    const y = cy - box.top + ta.scrollTop - m.padT;
     const lines = ta.value.split('\n');
     return {
       line: Math.max(0, Math.min(lines.length - 1, Math.floor(y / m.lh))),
@@ -753,8 +810,16 @@
       if (e.button !== 0 || !(colMode || e.altKey)) { if (rect) clearRect(); return; }
       e.preventDefault();
       const p = posFromEvent(e);
-      rect = { l1: p.line, c1: p.col, l2: p.line, c2: p.col };
+      if (e.shiftKey && rect) {
+        // Shift+클릭 : 처음 찍은 자리는 그대로 두고 끝만 여기로 옮긴다.
+        // (스크롤을 내린 뒤 끝을 찍어 넓게 잡을 때 쓴다)
+        rect.l2 = p.line;
+        rect.c2 = p.col;
+      } else {
+        rect = { l1: p.line, c1: p.col, l2: p.line, c2: p.col };
+      }
       dragging = true;
+      lastPoint = { x: e.clientX, y: e.clientY };
       drawRect();
       ta.focus();
       caretToRectStart();
@@ -923,9 +988,10 @@
       const p = posFromEvent(e);
       rect.l2 = p.line; rect.c2 = p.col;
       drawRect();
+      autoScroll({ x: e.clientX, y: e.clientY });   // 가장자리면 저절로 밀어 준다
     });
     document.addEventListener('mouseup', () => {
-      if (dragging) { dragging = false; caretToRectStart(); }
+      if (dragging) { dragging = false; stopAutoScroll(); caretToRectStart(); }
     });
   }
 
