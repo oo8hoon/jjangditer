@@ -1147,7 +1147,7 @@ function dupRow(tab, id) {
   const i = tab.rows.findIndex((r) => r.id === id);
   if (i < 0) return;
   const b = blockOf(tab.rows, i);
-  const copy = tab.rows.slice(b[0], b[1] + 1).map((r) => normRow(Object.assign({}, r, { id: null })));
+  const copy = tab.rows.slice(b[0], b[1] + 1).map((r) => copyOfRow(r, false));
   tab.rows.splice(b[1] + 1, 0, ...copy);
 }
 
@@ -2404,14 +2404,56 @@ async function clearChecks() {
   toast('체크를 모두 해제했습니다');
 }
 
-function duplicateForNew() {
-  const tab = activeTab();
-  const nt = normTab({
-    name: uniqueName(tab.name),
-    rows: tab.rows.map((r) => normRow(Object.assign({}, r, { id: null, done: false })))
+
+/* ================= 복제 =================
+   복제한 탭이 원본과 같은 파일을 가리키고 있으면,
+   복사본에서 저장할 때 원본 파일을 덮어쓰게 된다.
+   그래서 복제할 때 이름에 '복사본' 을 붙이고 파일 연결은 끊는다.        */
+
+/** '20261201.txt' → '20261201 복사본.txt' (확장자가 없으면 뒤에 붙인다) */
+function copyName(name) {
+  const t = String(name == null ? '' : name).trim() || '새 작업';
+  const m = t.match(/^(.*?)(\.[A-Za-z0-9]{1,6})$/);
+  return m ? (m[1] + ' 복사본' + m[2]) : (t + ' 복사본');
+}
+
+/** 블록 하나를 복사본으로 만든다 (파일 연결은 끊는다) */
+function copyOfRow(r, clearDone) {
+  const c = Object.assign({}, r, { id: null });
+  if (clearDone) c.done = false;
+  if (c.filePath) {
+    c.filePath = null;          // 원본 파일을 덮어쓰지 않도록
+    c.savedText = null;
+    c.fileStamp = null;
+    if (c.label) c.label = copyName(c.label);
+  }
+  return normRow(c);
+}
+
+/**
+ * 탭을 복제한다.
+ * 돌려주는 값 : { tab, files }  — files 는 연결을 끊은 파일 수
+ */
+function copyOfTab(tab, clearDone) {
+  let files = 0;
+  const rows = tab.rows.map((r) => {
+    if (r.filePath) files++;
+    return copyOfRow(r, clearDone);
   });
-  addTab(nt);
-  toast('복제했습니다');
+  return { tab: normTab({ name: uniqueName(copyName(tab.name)), rows: rows }), files: files };
+}
+
+/** 복제하고 알려 준다 */
+function doDuplicate(tab, clearDone) {
+  const c = copyOfTab(tab, clearDone);
+  addTab(c.tab);
+  toast(c.files
+    ? '복제했습니다 — 원본 파일과는 끊어 두었습니다 (저장하면 새 이름을 묻습니다)'
+    : '복제했습니다');
+}
+
+function duplicateForNew() {
+  doDuplicate(activeTab(), true);
 }
 
 
@@ -2870,14 +2912,14 @@ function tabMenu(id, x, y) {
   openPopup([
     { hd: tab.name },
     { icon: '✎', label: '이름 변경', onClick: () => renameTabInline(id) },
-    { icon: '⧉', label: '복제', onClick: () => {
-        const nt = normTab({ name: uniqueName(tab.name), rows: tab.rows.map((r) => normRow(Object.assign({}, r, { id: null }))) });
-        addTab(nt);
-      } },
-    { icon: '⧉', label: '복제 (체크 해제)', onClick: () => {
-        const nt = normTab({ name: uniqueName(tab.name), rows: tab.rows.map((r) => normRow(Object.assign({}, r, { id: null, done: false }))) });
-        addTab(nt);
-      } },
+    {
+      icon: '⧉', label: '복제', tag: files.length ? '파일 연결 없이' : '',
+      onClick: () => doDuplicate(tab, false)
+    },
+    {
+      icon: '⧉', label: '복제 (체크 해제)', tag: files.length ? '파일 연결 없이' : '',
+      onClick: () => doDuplicate(tab, true)
+    },
     { sep: true },
     {
       icon: '💾', label: '파일 저장', tag: saveTag,
