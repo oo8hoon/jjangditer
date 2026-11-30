@@ -398,6 +398,33 @@
     runFind(false);
   }
 
+
+  /**
+   * 열로 잡아 둔 것을 보통 선택으로 바꾼다 — 그 줄들을 통째로 고른다.
+   * 열 모드를 끌 때 부른다. (selectionToRect 의 반대)
+   * 폭이 0 인 '열 캐럿' 이면 고르지 않고 그 자리에 커서만 둔다.
+   */
+  function rectToSelection() {
+    if (!ta || !rect) return false;
+    const r = norm();
+    if (r.c1 === r.c2 && r.l1 === r.l2) { caretToRectStart(); return false; }
+
+    const lines = ta.value.split('\n');
+    const last = Math.min(r.l2, Math.max(0, lines.length - 1));
+
+    let start = 0;
+    for (let i = 0; i < r.l1 && i < lines.length; i++) start += lines[i].length + 1;
+
+    let len = 0;
+    for (let l = r.l1; l <= last; l++) len += lines[l].length;
+    len += last - r.l1;                    // 줄 사이의 줄바꿈
+    try {
+      ta.focus();
+      ta.setSelectionRange(start, start + len);
+    } catch (e) { /* 무시 */ }
+    return true;
+  }
+
   /** 네모가 있으면 글자 입력 지점을 네모 왼쪽 위로 옮긴다 (한글 조합이 엉뚱한 데 끼지 않도록) */
   function caretToRectStart() {
     if (!rect || !ta) return;
@@ -423,14 +450,19 @@
       took = selectionToRect();
       if (took) { caretToRectStart(); drawRect(); }
     }
-    if (!colMode) clearRect();
+    let gave = false;
+    if (!colMode) {
+      gave = rectToSelection();    // 잡았던 줄들을 통째로 고른 채로 넘긴다
+      clearRect();
+    }
     if (root) root.classList.toggle('colmode', colMode);
     updateStatus();
     if (!quiet) {
       toast(colMode
         ? (took ? '열 편집 모드 — 고른 자리를 그대로 넘겨받았습니다 (Alt+C 로 해제)'
                 : '열 편집 모드 — 드래그하면 세로로 잡힙니다 (Alt+C 로 해제)')
-        : '열 편집 모드 해제');
+        : (gave ? '열 편집 모드 해제 — 잡았던 줄을 통째로 골라 두었습니다'
+                : '열 편집 모드 해제'));
     }
   }
 
