@@ -1408,6 +1408,87 @@ function fitRowToPanel(rowId) {
   scheduleSave();
 }
 
+
+/* ================= 끌어다 놓기 =================
+   창에 파일을 떨어뜨리면 연다.
+   경로는 호스트(창)가 받아서 넘겨준다 — 웹 쪽에서는 진짜 경로를 알 수 없다.   */
+
+/** 짱디터 묶음(.jjt/.jjw) 내용을 탭으로 들인다. 들인 탭 수를 돌려준다 */
+function addImportedData(d, fallbackName) {
+  let added = 0;
+  const put = (t) => {
+    const nt = normTab(t);
+    nt.id = uid();
+    nt.name = uniqueName(nt.name || fallbackName);
+    ws.tabs.push(nt);
+    added++;
+  };
+  if (d && d.kind === 'jjangditer-workspace' && Array.isArray(d.tabs)) d.tabs.forEach(put);
+  else if (d && d.tab) put(d.tab);
+  else if (d && Array.isArray(d.rows)) put(d);
+  if (added) goTab(ws.tabs[ws.tabs.length - 1].id);
+  return added;
+}
+
+/** 짱디터 묶음 파일인가 */
+function isBundle(path) {
+  return /\.(jjt|jjw)$/i.test(path || '');
+}
+
+/**
+ * 떨어뜨린 파일들을 연다.
+ *  · .jjt / .jjw  → 탭·작업공간으로 가져오기
+ *  · 그 밖        → 글 파일로 열기 (이미 열려 있으면 그 탭으로)
+ */
+async function openDroppedFiles(paths) {
+  const list = (paths || []).filter((p) => !!p);
+  if (!list.length) return;
+
+  let opened = 0, already = 0, failed = 0;
+  busy = true;
+  try {
+    for (const path of list) {
+      const base = path.split(/[\\/]/).pop();
+
+      if (isBundle(path)) {
+        const r = await window.jj.readText(path);
+        if (!r || !r.ok) { failed++; continue; }
+        let d = null;
+        try { d = JSON.parse(r.text); } catch (err) { d = null; }
+        const n = d ? addImportedData(d, base.replace(/\.[^.]+$/, '')) : 0;
+        if (n) opened += n; else failed++;
+        continue;
+      }
+
+      // 이미 열어 둔 파일이면 그 탭으로 간다
+      const hit = findOpenRow(path);
+      if (hit) { goTab(hit.tab.id); already++; continue; }
+
+      const r = await window.jj.readText(path);
+      if (!r || !r.ok) { failed++; continue; }
+      const row = normRow({
+        type: 'text', label: base, text: r.text,
+        filePath: path, encoding: r.enc, savedText: r.text, fileStamp: r.stamp || null
+      });
+      addTab(normTab({ name: uniqueName(base), rows: [row] }));
+      pushRecent('file', base, path);
+      fitRowToPanel(row.id);
+      opened++;
+    }
+  } finally {
+    busy = false;
+  }
+
+  render();
+  saveNow();
+
+  const bits = [];
+  if (opened) bits.push(opened + '개를 열었습니다');
+  if (already) bits.push(already + '개는 이미 열려 있습니다');
+  if (failed) bits.push(failed + '개는 열지 못했습니다');
+  if (bits.length) toast(bits.join(' · '));
+}
+
 /* ---------------- 최근 항목 ---------------- */
 function pushRecent(kind, label, key) {
   if (!ws.recent) ws.recent = [];
@@ -2671,6 +2752,7 @@ function helpItems() {
     { sep: true },
     { hd: '일반 글(txt) 탭' },
     { icon: '', label: '＋ 탭 → 빈 글 / 텍스트 파일 열기' },
+    { icon: '', label: 'txt · log 파일을 창에 끌어다 놓으면 바로 열립니다' },
     { icon: '', label: 'Alt+C = 열 편집 모드 켜기/끄기 (또는 Alt+드래그)' },
     { icon: '', label: '세로로 잡은 뒤 [열] 메뉴 = 채우기 · 숫자 넣기 · 합계' },
     { icon: '', label: '글 칸에서 Ctrl+F 또는 [찾기] 버튼 = 그 글에서 찾기' },
@@ -2784,6 +2866,7 @@ function helpMenuOld() {
     { sep: true },
     { hd: '일반 글(txt) 탭' },
     { icon: '', label: '＋ 탭 → 빈 글 / 텍스트 파일 열기' },
+    { icon: '', label: 'txt · log 파일을 창에 끌어다 놓으면 바로 열립니다' },
     { icon: '', label: 'Alt+C = 열 편집 모드 켜기/끄기 (또는 Alt+드래그)' },
     { icon: '', label: '세로로 잡은 뒤 [열] 메뉴 = 채우기 · 숫자 넣기 · 합계' },
     { icon: '', label: '글 칸에서 Ctrl+F 또는 [찾기] 버튼 = 그 글에서 찾기' },
@@ -4754,6 +4837,9 @@ function applyState(s) {
   bindMenubar();
 
   window.jj.onState(applyState);
+
+  // 창에 파일을 떨어뜨리면 연다
+  if (window.jj.onDrop) window.jj.onDrop(openDroppedFiles);
 
   // 파일 찾기 진행 상황
   if (window.jj.onFindProgress) {

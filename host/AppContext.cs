@@ -143,6 +143,10 @@ namespace JJ
 #else
                 c.Settings.AreDevToolsEnabled = false;
 #endif
+                // 파일을 끌어다 놓으면 열어 준다.
+                // WebView2 가 받으면 파일 경로를 알 수 없으므로 창이 직접 받는다.
+                SetupDrop();
+
                 c.WebMessageReceived += OnWebMessage;
                 c.NewWindowRequested += (s, e) =>
                 {
@@ -160,6 +164,80 @@ namespace JJ
                     "짱디터", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 Quit();
             }
+        }
+
+
+        /// <summary>
+        /// 파일 끌어다 놓기.
+        /// WebView2 가 먼저 받아 버리면 웹 쪽에는 파일 '내용' 만 오고 경로가 오지 않는다.
+        /// AllowExternalDrop 을 끄고 창(Form)이 직접 받아서 진짜 경로를 넘겨준다.
+        /// </summary>
+        void SetupDrop()
+        {
+            try { panel.Web.AllowExternalDrop = false; } catch { }
+            panel.AllowDrop = true;
+
+            DragEventHandler over = (s, e) =>
+            {
+                e.Effect = e.Data != null && e.Data.GetDataPresent(DataFormats.FileDrop)
+                    ? DragDropEffects.Copy : DragDropEffects.None;
+            };
+            panel.DragEnter += over;
+            panel.DragOver += over;
+            panel.DragDrop += (s, e) =>
+            {
+                try
+                {
+                    var paths = e.Data.GetData(DataFormats.FileDrop) as string[];
+                    if (paths == null || paths.Length == 0) return;
+                    OpenDropped(paths);
+                }
+                catch { }
+            };
+        }
+
+        /// <summary>끌어다 놓은 것들을 화면 쪽에 넘긴다 (폴더는 그 안의 파일로 푼다)</summary>
+        public void OpenDropped(string[] paths)
+        {
+            var files = new List<string>();
+            foreach (var p in paths)
+            {
+                if (string.IsNullOrEmpty(p)) continue;
+                try
+                {
+                    if (Directory.Exists(p))
+                    {
+                        // 폴더를 놓으면 그 안의 글 파일만 (하위 폴더는 들어가지 않는다)
+                        foreach (var f in Directory.GetFiles(p))
+                            if (LooksLikeText(f)) files.Add(f);
+                    }
+                    else if (File.Exists(p)) files.Add(p);
+                }
+                catch { }
+                if (files.Count >= 20) break;          // 한 번에 너무 많이는 말고
+            }
+            if (files.Count == 0) return;
+
+            Expand(true);
+            panel.Activate();
+            Post(new Dictionary<string, object> {
+                { "ev", "drop" }, { "files", files.ToArray() } });
+        }
+
+        static readonly string[] TEXT_EXT = {
+            ".txt", ".log", ".conf", ".cfg", ".ini", ".md", ".sh", ".yml", ".yaml",
+            ".json", ".xml", ".csv", ".sql", ".py", ".ps1", ".bat", ".service", ".env"
+        };
+
+        bool SafeExternalDrop()
+        {
+            try { return panel.Web.AllowExternalDrop; } catch { return true; }
+        }
+
+        static bool LooksLikeText(string f)
+        {
+            var e = (Path.GetExtension(f) ?? "").ToLowerInvariant();
+            return Array.IndexOf(TEXT_EXT, e) >= 0;
         }
 
         void Post(object o)
@@ -283,6 +361,23 @@ namespace JJ
                 case "paste":
                     try { return Clipboard.ContainsText() ? Clipboard.GetText() : ""; }
                     catch { return ""; }
+
+                case "dropInfo":
+                    return new Dictionary<string, object> {
+                        { "allowDrop", panel.AllowDrop },
+                        { "webExternalDrop", SafeExternalDrop() },
+                        { "textExt", TEXT_EXT }
+                    };
+
+                case "openDropped":
+                    {
+                        var arr = a.Count > 0 ? a[0] as ArrayList : null;
+                        if (arr == null) return false;
+                        var list = new List<string>();
+                        foreach (var x in arr) if (x != null) list.Add(Convert.ToString(x));
+                        OpenDropped(list.ToArray());
+                        return true;
+                    }
 
                 case "openUrl":
                     {
