@@ -936,6 +936,7 @@ body.is-doc #toolbar { display: none; }
 #iconbar {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;          /* 아이콘이 많아도 잘리지 않고 다음 줄로 */
   gap: 1px;
   padding: 2px 6px;
   background: var(--bg2);
@@ -1371,3 +1372,12 @@ body.is-doc #toolbar { display: none; }
   user-select: none;
 }
 #zoom .docwrap > .lnum { border-radius: 6px 0 0 6px; }
+
+
+/* 켜져 있는 기능은 아이콘으로 바로 보이게 */
+#iconbar button.on {
+  background: var(--accent-dim, rgba(77, 163, 255, .18));
+  border-color: var(--accent);
+  color: var(--accent);
+}
+#iconbar button.on:hover { background: var(--bg3); }

@@ -2000,6 +2000,7 @@ const IC_ALL = [
   { id: 'redo',   ic: '\u21aa', label: '다시 하기',  title: '다시 하기 (Ctrl+Y)',
     run: () => icDoc((d) => d.redo()) },
   { id: 'col',    ic: '\u25a5', label: '열 편집',    title: '열 편집 켜기 / 끄기 (Alt+C)',
+    on: () => { try { return window.JJDoc.isColMode(); } catch (e) { return false; } },
     run: () => {
       const row = findTargetRow();
       if (row) toggleColHere(row.id, fieldOf(row)); else toast('열 편집할 글이 없습니다');
@@ -2027,10 +2028,12 @@ const IC_ALL = [
     title: () => (cfg.theme === 'dark' ? '라이트 모드로 바꾸기' : '다크 모드로 바꾸기'),
     run: () => window.jj.setPrefs({ theme: cfg.theme === 'dark' ? 'light' : 'dark' }) },
   { id: 'pin',    label: '패널 고정',
+    on: () => !!cfg.pinned,
     ic: () => (cfg.pinned ? '\ud83d\udccc' : '\ud83d\udccd'),
     title: () => (cfg.pinned ? '고정 해제 (자동 숨김)' : '우측에 고정'),
     run: () => window.jj.setPinned(!cfg.pinned) },
   { id: 'mode',   label: '작업 / 설정 화면',
+    on: () => ws.ui.mode === 'edit',
     ic: () => (ws.ui.mode === 'edit' ? '\u2713' : '\u2699'),
     title: () => (ws.ui.mode === 'edit' ? '작업 화면으로 (Ctrl+D)' : '설정 화면으로 (Ctrl+D)'),
     run: () => { const b = $('#btnMode'); if (b) b.click(); } },
@@ -2053,12 +2056,49 @@ const IC_ALL = [
       copyText(t);
       toast('합계 ' + t + '  (숫자 ' + r.count + '개) — 복사했습니다');
     } },
+  { id: 'lineno', label: '줄 번호',
+    ic: () => (lineNoOn() ? '\u2630' : '\u2261'),
+    title: () => (lineNoOn() ? '줄 번호 끄기' : '줄 번호 켜기'),
+    on: () => lineNoOn(),
+    run: () => {
+      ws.ui.lineNo = !ws.ui.lineNo;
+      rerender(); applyLineNo(); saveNow();
+      toast(ws.ui.lineNo ? '줄 번호를 켰습니다' : '줄 번호를 껐습니다');
+    } },
+  { id: 'stamp',  ic: '\ud83d\udcc5', label: '날짜·시간',
+    title: '지금 날짜와 시간 넣기 (F7 · Shift+F7 날짜만 · Ctrl+F7 시간만)',
+    run: () => insertStamp('both') },
+  { id: 'pastend', label: '끝 뒤로 스크롤',
+    ic: () => (ws.ui.pastEnd !== false ? '\u2b07' : '\u2913'),
+    title: () => (ws.ui.pastEnd !== false
+      ? '글 끝 뒤로도 스크롤 — 켜짐 (누르면 끔)'
+      : '글 끝 뒤로도 스크롤 — 꺼짐 (누르면 켬)'),
+    on: () => ws.ui.pastEnd !== false,
+    run: () => {
+      ws.ui.pastEnd = ws.ui.pastEnd === false;
+      rerender(); saveNow();
+      toast(ws.ui.pastEnd ? '글 끝 뒤로도 스크롤합니다' : '마지막 줄에서 멈춥니다');
+    } },
+  { id: 'zoom',   ic: '\ud83d\udd0d', label: '크게 열기',
+    title: '이 글을 넓은 편집기로 열기',
+    run: () => {
+      const row = findTargetRow();
+      if (row) openZoom(row.id, fieldOf(row), row.label);
+      else toast('크게 열 글이 없습니다');
+    } },
+  { id: 'import', ic: '\ud83d\udce5', label: '가져오기',
+    title: '짱디터 파일(.jjt · .jjw) 가져오기',
+    run: () => importFiles() },
+  { id: 'tpl',    ic: '\ud83d\udccb', label: '템플릿',
+    title: '템플릿에서 새 탭 만들기',
+    run: () => addTabMenu(60, 80) },
   { id: 'icset',  ic: '\u22ef', label: '아이콘 편집', title: '이 줄에 둘 아이콘 고르기',
     run: () => iconbarSettings() }
 ];
 
 const IC_DEFAULT = ['open', 'save', 'saveas', '|', 'find', 'repl', 'fif', '|',
-                    'undo', 'redo', '|', 'col', 'fit', 'copy', '|', 'theme', 'newtab'];
+                    'undo', 'redo', '|', 'col', 'fit', 'copy', '|',
+                    'lineno', 'stamp', '|', 'theme', 'newtab'];
 
 function icById(id) { return IC_ALL.find((x) => x.id === id) || null; }
 
@@ -2083,8 +2123,10 @@ function renderIconbar() {
     if (!it) continue;
     const ic = typeof it.ic === 'function' ? it.ic() : it.ic;
     const ti = typeof it.title === 'function' ? it.title() : it.title;
-    h += '<button data-ic="' + id + '" data-at="' + i + '" draggable="true" title="' +
-         esc(ti) + '">' + esc(ic) + '</button>';
+    let on = false;
+    try { on = typeof it.on === 'function' ? !!it.on() : false; } catch (e) { on = false; }
+    h += '<button data-ic="' + id + '" data-at="' + i + '" draggable="true"' +
+         (on ? ' class="on"' : '') + ' title="' + esc(ti) + '">' + esc(ic) + '</button>';
   }
   bar.innerHTML = h;
   updateSaveIcon();
@@ -2130,7 +2172,8 @@ function iconbarSettings() {
       const id = list[i];
       const it = id === '|' ? null : icById(id);
       if (id !== '|' && !it) continue;
-      const ic = it ? (typeof it.ic === 'function' ? it.ic() : it.ic) : '\u2502';
+      let ic = it ? (typeof it.ic === 'function' ? it.ic() : it.ic) : '\u2502';
+      if (it && typeof it.ic === 'function') { try { ic = it.ic(); } catch (e) { ic = '?'; } }
       const nm = it ? it.label : '구분선';
       h += '<div class="icrow" data-at="' + i + '">' +
              '<span class="icic">' + esc(ic) + '</span>' +
