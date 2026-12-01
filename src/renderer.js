@@ -2057,7 +2057,7 @@ const IC_ALL = [
       toast('합계 ' + t + '  (숫자 ' + r.count + '개) — 복사했습니다');
     } },
   { id: 'lineno', label: '줄 번호',
-    ic: () => (lineNoOn() ? '\u2630' : '\u2261'),
+    ic: '\ud83d\udd22',                     /* 🔢 — 한눈에 보이도록 */
     title: () => (lineNoOn() ? '줄 번호 끄기' : '줄 번호 켜기'),
     on: () => lineNoOn(),
     run: () => {
@@ -2069,7 +2069,7 @@ const IC_ALL = [
     title: '지금 날짜와 시간 넣기 (F7 · Shift+F7 날짜만 · Ctrl+F7 시간만)',
     run: () => insertStamp('both') },
   { id: 'pastend', label: '끝 뒤로 스크롤',
-    ic: () => (ws.ui.pastEnd !== false ? '\u2b07' : '\u2913'),
+    ic: '\u2b07\ufe0f',                     /* ⬇️ */
     title: () => (ws.ui.pastEnd !== false
       ? '글 끝 뒤로도 스크롤 — 켜짐 (누르면 끔)'
       : '글 끝 뒤로도 스크롤 — 꺼짐 (누르면 켬)'),
