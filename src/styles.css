@@ -1348,3 +1348,26 @@ body.is-doc #toolbar { display: none; }
   animation: ccaret 1.06s step-end infinite;
 }
 @keyframes ccaret { 50% { opacity: 0; } }
+
+
+/* ================= 줄 번호 ================= */
+.docwrap > .lnum {
+  position: absolute;
+  left: 1px;
+  top: 1px;
+  bottom: 1px;
+  z-index: 3;
+  overflow: hidden;
+  white-space: pre;
+  text-align: right;
+  box-sizing: border-box;
+  padding-right: 7px;
+  color: var(--fg-dim);
+  opacity: .55;
+  background: var(--bg2);
+  border-right: 1px solid var(--line);
+  border-radius: 5px 0 0 5px;
+  pointer-events: none;
+  user-select: none;
+}
+#zoom .docwrap > .lnum { border-radius: 6px 0 0 6px; }

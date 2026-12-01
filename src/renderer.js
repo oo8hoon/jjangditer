@@ -95,6 +95,7 @@ function defaultUi() {
   return { showCurrent: true, showKey: 'auto', filterUndone: false, mode: 'work',
            mono: 'gulim', monoSize: 13, monoLh: 1.45,
            iconbar: null,                    // null = 기본 차례
+           lineNo: false,                    // 글 칸 왼쪽 줄 번호
            // 글 끝에서 멈추지 않고 더 내려갈 수 있게 (울트라에디트와 같은 방식)
            pastEnd: true };
 }
@@ -928,6 +929,7 @@ function renderRows() {
     applyFit();                        // 창이 늦게 떠도 다시 맞춘다
     watchResize();                     // 끌어서 높이를 바꾸면 알아채도록
     applyPastEnd();
+    applyLineNo();
   });
 }
 
@@ -1035,6 +1037,114 @@ function applyPastEnd() {
   };
   document.querySelectorAll('#rows textarea[data-fixedh="1"]').forEach(put);
   put(document.querySelector('#zoom textarea.doctext'));
+}
+
+
+/* ================= 줄 번호 =================
+   글 칸 왼쪽에 줄 번호를 붙인다. 보기 메뉴에서 켜고 끌 수 있다.
+   글 칸과 같은 글꼴·줄간격을 쓰고, 세로 스크롤을 따라 같이 움직인다.   */
+
+/** 줄 번호를 쓰는가 */
+function lineNoOn() { return !!ws && ws.ui.lineNo === true; }
+
+/** 글 칸 하나에 줄 번호 칸을 붙이거나 떼어 낸다 */
+function gutterFor(ta) {
+  const wrap = ta.closest('.docwrap');
+  if (!wrap) return null;
+  let g = wrap.querySelector(':scope > .lnum');
+  if (!lineNoOn()) {
+    if (g) g.remove();
+    ta.style.paddingLeft = '';
+    wrap.classList.remove('haslnum');
+    return null;
+  }
+  if (!g) {
+    g = document.createElement('div');
+    g.className = 'lnum';
+    wrap.insertBefore(g, wrap.firstChild);
+    ta.addEventListener('scroll', () => syncGutter(ta), { passive: true });
+    ta.addEventListener('input', () => drawGutter(ta));
+  }
+  wrap.classList.add('haslnum');
+  return g;
+}
+
+/** 번호를 다시 적고 폭과 자리를 맞춘다 */
+function drawGutter(ta) {
+  const g = gutterFor(ta);
+  if (!g) return;
+  const cs = getComputedStyle(ta);
+  const n = ta.value.split('\n').length;
+
+  if (+g.dataset.n !== n) {
+    const out = [];
+    for (let i = 1; i <= n; i++) out.push(i);
+    g.textContent = out.join('\n');
+    g.dataset.n = String(n);
+  }
+  g.style.font = cs.font;
+  g.style.lineHeight = cs.lineHeight;
+  g.style.paddingTop = cs.paddingTop;
+
+  // 자릿수에 맞춰 폭을 잡는다
+  const digits = String(n).length;
+  const w = Math.max(28, digits * (parseFloat(cs.fontSize) || 13) * 0.62 + 14);
+  g.style.width = w + 'px';
+  ta.style.paddingLeft = (w + 6) + 'px';
+  syncGutter(ta);
+}
+
+/** 스크롤에 맞춰 번호도 같이 움직인다 */
+function syncGutter(ta) {
+  const wrap = ta.closest('.docwrap');
+  const g = wrap && wrap.querySelector(':scope > .lnum');
+  if (g) g.style.transform = 'translateY(' + (-ta.scrollTop) + 'px)';
+}
+
+/** 화면에 있는 모든 글 칸에 적용한다 */
+function applyLineNo() {
+  const list = document.querySelectorAll(
+    '#rows .row textarea.memo, #rows .row textarea.code, #zoom textarea.doctext');
+  for (const ta of list) drawGutter(ta);
+  // 글 칸의 왼쪽 여백이 바뀌었으니 열 편집·찾기 표시 좌표를 다시 잰다
+  try { if (window.JJDoc && window.JJDoc.remeasure) window.JJDoc.remeasure(); } catch (e) { /* 무시 */ }
+}
+
+/* ================= F7 : 날짜·시간 넣기 =================
+   울트라에디트의 [삽입 → 날짜/시간] 과 같은 자리.                      */
+
+function two(n) { return (n < 10 ? '0' : '') + n; }
+
+/** kind : 'both' 날짜+시간 / 'date' 날짜만 / 'time' 시간만 */
+function stampNow(kind) {
+  const d = new Date();
+  const ymd = d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate());
+  const hm = two(d.getHours()) + ':' + two(d.getMinutes());
+  if (kind === 'date') return ymd;
+  if (kind === 'time') return hm;
+  return ymd + ' ' + hm;
+}
+
+/** 지금 글을 쓰고 있는 칸에 넣는다 */
+function insertStamp(kind) {
+  let ta = document.activeElement;
+  const okEl = ta && (ta.tagName === 'TEXTAREA' ||
+    (ta.tagName === 'INPUT' && ta.type !== 'checkbox'));
+  if (!okEl) {
+    const row = findTargetRow();
+    ta = row ? taOf(row.id, fieldOf(row)) : null;
+    if (ta) ta.focus();
+  }
+  if (!ta) { toast('글을 쓸 칸을 먼저 눌러 주세요'); return false; }
+
+  const t = stampNow(kind);
+  const a = ta.selectionStart, b = ta.selectionEnd;
+  ta.value = ta.value.slice(0, a) + t + ta.value.slice(b);
+  const at = a + t.length;
+  try { ta.setSelectionRange(at, at); } catch (e) { /* 무시 */ }
+  ta.dispatchEvent(new Event('input', { bubbles: true }));
+  toast('넣었습니다 : ' + t);
+  return true;
 }
 
 function applyFit() {
@@ -2733,6 +2843,7 @@ function helpItems() {
     { icon: '', label: 'Ctrl+M : 글(메모) 추가' },
     { icon: '', label: 'Ctrl+T : 표 추가' },
     { icon: '', label: 'Shift+F3 : 이전 찾기 · 낱말을 고르고 F3 이면 그 말로 찾기' },
+    { icon: '', label: 'F7 : 날짜+시간 넣기 (Shift+F7 날짜만 · Ctrl+F7 시간만)' },
     { icon: '', label: 'Ctrl+D : 작업 화면 ↔ 설정 화면' },
     { icon: '', label: 'Ctrl+F : 찾기 · Ctrl+H : 바꾸기 · F3 : 다음 찾기' },
     { icon: '', label: 'Ctrl+Tab : 다음 탭' },
@@ -2850,6 +2961,7 @@ function helpMenuOld() {
     { icon: '', label: 'Ctrl+T : 표 추가' },
     { icon: '', label: 'Ctrl+M : 텍스트(메모) 추가' },
     { icon: '', label: 'Shift+F3 : 이전 찾기 · 낱말을 고르고 F3 이면 그 말로 찾기' },
+    { icon: '', label: 'F7 : 날짜+시간 넣기 (Shift+F7 날짜만 · Ctrl+F7 시간만)' },
     { icon: '', label: 'Ctrl+D : 작업 화면 ↔ 설정 화면' },
     { icon: '', label: 'Ctrl+F : 찾기 · Ctrl+H : 바꾸기 · F3 : 다음 찾기' },
     { icon: '', label: 'Ctrl+Tab : 다음 탭' },
@@ -3320,7 +3432,8 @@ function openZoom(rowId, field, title) {
   window.JJDoc.bind(document.getElementById('zoom'), null);
   window.JJDoc.load(row[field] || '');
   applyPastEnd();                      // 편집기에도 끝 여백을 넣는다
-  setTimeout(() => { window.JJDoc.focus(); applyPastEnd(); }, 20);
+  applyLineNo();
+  setTimeout(() => { window.JJDoc.focus(); applyPastEnd(); applyLineNo(); }, 20);
 }
 
 /** 편집(열 편집) 기능을 이 글 칸에 붙인다 */
@@ -4067,6 +4180,14 @@ const MENUS = [
         onClick: () => { ws.ui.showKey = ws.ui.showKey === true ? 'auto' : true; rerender(); saveNow(); }
       },
       {
+        icon: ws.ui.lineNo ? '☑' : '☐', label: '줄 번호 표시', tag: '글 칸 왼쪽',
+        onClick: () => {
+          ws.ui.lineNo = !ws.ui.lineNo;
+          rerender(); applyLineNo(); saveNow();
+          toast(ws.ui.lineNo ? '줄 번호를 켰습니다' : '줄 번호를 껐습니다');
+        }
+      },
+      {
         icon: '⋯', label: '아이콘 줄 꾸미기…', tag: '넣기 · 빼기 · 자리',
         onClick: () => iconbarSettings()
       },
@@ -4655,6 +4776,13 @@ function bindChrome() {
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && popupOpen) { closePopup(); return; }
+
+    // F7 : 날짜+시간 넣기 (Shift+F7 날짜만 / Ctrl+F7 시간만)
+    if (e.key === 'F7') {
+      e.preventDefault();
+      insertStamp(e.shiftKey ? 'date' : ((e.ctrlKey || e.metaKey) ? 'time' : 'both'));
+      return;
+    }
 
     // F3 : 다음 찾기 / Shift+F3 : 이전 찾기
     // 찾을 말이 없으면 지금 고른 낱말로 찾는다 (더블클릭 -> F3)
