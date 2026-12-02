@@ -2648,7 +2648,15 @@ async function clearChecks() {
 function copyName(name) {
   const t = String(name == null ? '' : name).trim() || '새 작업';
   const m = t.match(/^(.*?)(\.[A-Za-z0-9]{1,6})$/);
-  return m ? (m[1] + ' 복사본' + m[2]) : (t + ' 복사본');
+  let base = m ? m[1] : t;
+  const ext = m ? m[2] : '';
+
+  // 이미 복사본이면 숫자만 올린다 (_복사본 → _복사본2 → _복사본3 …)
+  const c = base.match(/^(.*)_복사본(\d*)$/);
+  base = c
+    ? (c[1] + '_복사본' + ((c[2] ? parseInt(c[2], 10) : 1) + 1))
+    : (base + '_복사본');
+  return base + ext;
 }
 
 /** 블록 하나를 복사본으로 만든다 (파일 연결은 끊는다) */
@@ -3755,12 +3763,11 @@ function currentTextRow() {
 
 /** 저장 대화상자에 넣을 기본 파일 이름 */
 function suggestName(row, tab) {
-  if (row.filePath) {
-    const base = row.filePath.split(/[\\/]/).pop();
-    return base.replace(/\.[^.]+$/, '');
-  }
+  // 확장자는 저장 대화상자가 붙이므로 여기서는 뺀다 (안 그러면 .txt.txt 가 된다)
+  const strip = (x) => String(x == null ? '' : x).replace(/\.[A-Za-z0-9]{1,6}$/, '').trim();
+  if (row.filePath) return strip(row.filePath.split(/[\\/]/).pop());
   const t = tab || activeTab();
-  return row.label || (t && t.name) || '새 파일';
+  return strip(row.label) || strip(t && t.name) || '새 파일';
 }
 
 /** 그 탭에서 파일로 열어 둔 글 블록 */

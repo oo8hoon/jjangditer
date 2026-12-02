@@ -1222,10 +1222,20 @@ namespace JJ
         object SaveTextDialog(string name, string content, string encName)
         {
             var safe = string.Join("_", (name ?? "untitled").Split(Path.GetInvalidFileNameChars()));
+            // 이미 확장자가 붙어 있으면 .txt 를 또 붙이지 않는다 (…​.txt.txt 방지)
+            var hasExt = false;
+            try
+            {
+                var e0 = Path.GetExtension(safe);
+                hasExt = e0.Length > 1 && e0.Length <= 7;
+            }
+            catch { }
+            if (!hasExt) safe += ".txt";
+
             using (var d = new SaveFileDialog
             {
                 Title = "텍스트로 저장",
-                FileName = safe + ".txt",
+                FileName = safe,
                 Filter = "텍스트 파일 (*.txt)|*.txt|모든 파일 (*.*)|*.*",
                 InitialDirectory = DefaultDir(),
                 OverwritePrompt = true
