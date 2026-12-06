@@ -2645,29 +2645,66 @@ async function clearChecks() {
    그래서 복제할 때 이름에 '복사본' 을 붙이고 파일 연결은 끊는다.        */
 
 /** '20261201.txt' → '20261201 복사본.txt' (확장자가 없으면 뒤에 붙인다) */
-function copyName(name) {
-  const t = String(name == null ? '' : name).trim() || '새 작업';
+/**
+ * 이름을 앞부분과 확장자로 가른다.
+ * 앞부분 가운데 끼어 있는 같은 확장자는 떼어 낸다.
+ *   '20261202.txt 복사본.txt' → { base: '20261202 복사본', ext: '.txt' }
+ *   '20261202.txt.txt'        → { base: '20261202',        ext: '.txt' }
+ * (예전 버전이 만든 어수선한 이름을 여기서 바로잡는다)
+ */
+function tidyName(name) {
+  const t = String(name == null ? '' : name).trim();
   const m = t.match(/^(.*?)(\.[A-Za-z0-9]{1,6})$/);
   let base = m ? m[1] : t;
   const ext = m ? m[2] : '';
 
-  // 이미 복사본이면 숫자만 올린다 (_복사본 → _복사본2 → _복사본3 …)
-  const c = base.match(/^(.*)_복사본(\d*)$/);
-  base = c
-    ? (c[1] + '_복사본' + ((c[2] ? parseInt(c[2], 10) : 1) + 1))
-    : (base + '_복사본');
-  return base + ext;
+  if (ext) {
+    // 뒤에 공백·밑줄이 오거나 거기서 끝나는 같은 확장자만 뗀다
+    const re = new RegExp('\\.' + ext.slice(1) + '(?=[\\s_]|$)', 'gi');
+    base = base.replace(re, '');
+  }
+  base = base.replace(/\s+/g, ' ').trim();
+  return { base: base, ext: ext };
+}
+
+/**
+ * 복사본 이름을 짓는다.
+ *   20261202.txt            → 20261202_복사본.txt
+ *   20261202_복사본.txt      → 20261202_복사본2.txt
+ *   20261202.txt 복사본.txt  → 20261202_복사본2.txt   (예전 이름도 바로잡는다)
+ */
+function copyName(name) {
+  const t = tidyName(name);
+  let base = t.base || '새 작업';
+
+  // 뒤에 붙은 '복사본' 표시를 모두 떼면서 가장 큰 번호를 찾는다
+  // ('_복사본' 과 예전의 ' 복사본' 을 모두 알아본다)
+  let n = 0;
+  for (;;) {
+    const c = base.match(/^(.*?)[\s_]*복사본\s*(\d*)$/);
+    if (!c) break;
+    n = Math.max(n, c[2] ? (parseInt(c[2], 10) || 1) : 1);
+    base = c[1].replace(/[\s_]+$/, '').trim();
+    if (!base) break;
+  }
+  if (!base) base = '새 작업';
+  return base + '_복사본' + (n ? (n + 1) : '') + t.ext;
 }
 
 /** 블록 하나를 복사본으로 만든다 (파일 연결은 끊는다) */
 function copyOfRow(r, clearDone) {
   const c = Object.assign({}, r, { id: null });
   if (clearDone) c.done = false;
+
   if (c.filePath) {
     c.filePath = null;          // 원본 파일을 덮어쓰지 않도록
     c.savedText = null;
     c.fileStamp = null;
     if (c.label) c.label = copyName(c.label);
+  } else if (c.label && /\.[A-Za-z0-9]{1,6}$/.test(c.label)) {
+    // 파일 연결은 이미 없지만 이름이 파일 이름 꼴이면 그것도 복사본으로.
+    // (복사본을 또 복제할 때 예전 이름이 그대로 따라오던 문제)
+    c.label = copyName(c.label);
   }
   return normRow(c);
 }
@@ -3764,7 +3801,7 @@ function currentTextRow() {
 /** 저장 대화상자에 넣을 기본 파일 이름 */
 function suggestName(row, tab) {
   // 확장자는 저장 대화상자가 붙이므로 여기서는 뺀다 (안 그러면 .txt.txt 가 된다)
-  const strip = (x) => String(x == null ? '' : x).replace(/\.[A-Za-z0-9]{1,6}$/, '').trim();
+  const strip = (x) => tidyName(x).base;
   if (row.filePath) return strip(row.filePath.split(/[\\/]/).pop());
   const t = tab || activeTab();
   return strip(row.label) || strip(t && t.name) || '새 파일';
