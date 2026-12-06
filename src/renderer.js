@@ -3826,6 +3826,42 @@ function saveRowOf(tab) {
  * 탭 하나를 파일로 저장한다. 지금 보고 있는 탭이 아니어도 된다.
  * (보고 있는 탭이면 커서를 지켜 주는 기존 흐름을 그대로 쓴다)
  */
+
+/**
+ * 저장한 뒤 블록·탭 이름을 새 파일 이름에 맞춘다.
+ *
+ * 이름을 따라가는 경우
+ *   · '다른 이름으로 저장' 을 골랐을 때
+ *   · 원래 파일 연결이 없던 글일 때 (새 글 · 복사본 → 저장하면서 이름이 정해진다)
+ *   · 이름을 따로 붙이지 않고 예전 파일 이름을 그대로 쓰고 있었을 때
+ * 사용자가 직접 붙여 둔 제목은 건드리지 않는다.
+ *
+ * 돌려주는 값 : 이름이 바뀌었으면 true
+ */
+function renameAfterSave(tab, row, oldPath, oldLabel, asNew) {
+  if (!row.filePath) return false;
+  const base = row.filePath.split(/[\\/]/).pop();
+  const oldBase = oldPath ? oldPath.split(/[\\/]/).pop() : '';
+
+  const follows = asNew || !oldPath || !oldLabel || oldLabel === oldBase;
+  if (!follows) return false;
+
+  let changed = false;
+  if (row.label !== base) { row.label = base; changed = true; }
+
+  if (tab) {
+    // 탭 이름도 파일 이름을 따라가고 있었으면 같이 바꾼다
+    const tabFollows = tab.rows.length === 1 ||
+      (oldBase && tab.name === oldBase) ||
+      (oldLabel && tab.name === oldLabel);
+    if (tabFollows) {
+      const nm = uniqueName(base, tab.id);
+      if (tab.name !== nm) { tab.name = nm; changed = true; }
+    }
+  }
+  return changed;
+}
+
 async function saveTabFile(id, asNew) {
   const tab = ws.tabs.find((t) => t.id === id);
   if (!tab) return;
@@ -3836,18 +3872,16 @@ async function saveTabFile(id, asNew) {
 
   if (tab.id === ws.activeTabId && !zoomCtx) { await saveCurrentFile(asNew); return; }
 
+  const oldPath = row.filePath, oldLabel = row.label;
   busy = true;
   const r = await putFile(row, row.text, asNew, suggestName(row, tab));
   busy = false;
   if (!r || !r.ok) return;
 
   markSaved(row, r, row.text);
+  renameAfterSave(tab, row, oldPath, oldLabel, asNew);
 
   const base = row.filePath.split(/[\\/]/).pop();
-  if (asNew || !row.label) {
-    row.label = base;
-    if (tab.rows.length === 1) tab.name = uniqueName(base, tab.id);
-  }
   pushRecent('file', base, row.filePath);
   render();
   scheduleSave();
@@ -3873,6 +3907,7 @@ async function saveCurrentFile(asNew) {
   // 쓰던 자리를 적어 둔다 (저장하고 나서 그대로 이어 쓸 수 있도록)
   const caret = keepCaret();
 
+  const oldPath = row.filePath, oldLabel = row.label;
   busy = true;
   const r = await putFile(row, row.text, asNew, suggestName(row));
   busy = false;
@@ -3880,15 +3915,9 @@ async function saveCurrentFile(asNew) {
 
   markSaved(row, r, row.text);
 
-  // 다른 이름으로 저장했으면 블록·탭 이름도 새 파일 이름을 따른다
+  // 새 파일 이름이 정해졌으면 블록·탭 이름도 그걸 따른다
+  const renamed = renameAfterSave(activeTab(), row, oldPath, oldLabel, asNew);
   const base = row.filePath.split(/[\\/]/).pop();
-  let renamed = false;
-  if (asNew || !row.label) {
-    row.label = base;
-    const tab = activeTab();
-    if (tab && tab.rows.length === 1) tab.name = uniqueName(base, tab.id);
-    renamed = true;
-  }
   pushRecent('file', base, row.filePath);
 
   // 이름이 바뀐 게 아니면 다시 그릴 이유가 없다 (그리면 커서가 풀린다)
@@ -3917,19 +3946,16 @@ async function saveZoomToFile(asNew) {
     dt.scrollLeft = zc.left;
   };
 
+  const oldPath = row.filePath, oldLabel = row.label;
   busy = true;
-  const r = await putFile(row, text, asNew, row.label || activeTab().name);
+  const r = await putFile(row, text, asNew, suggestName(row));
   busy = false;
   if (!r || !r.ok) { backZ(); return; }
   markSaved(row, r, text);
   row[zoomCtx.field] = text;
 
+  renameAfterSave(activeTab(), row, oldPath, oldLabel, asNew);
   const base = row.filePath.split(/[\\/]/).pop();
-  if (asNew || !row.label) {
-    row.label = base;
-    const tab = activeTab();
-    if (tab && tab.rows.length === 1) tab.name = uniqueName(base, tab.id);
-  }
   scheduleSave();
   $('#zoom .zfile').textContent = '파일 저장';
   $('#zoom .ztitle').textContent = (row.label || '글') + '  —  ' + row.filePath;
