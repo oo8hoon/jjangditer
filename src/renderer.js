@@ -696,7 +696,6 @@ function renderTabs() {
       (unsavedFileRows(t).length ? ' dirty' : '') +
       (shared ? ' shared' : '');
     el.dataset.id = t.id;
-    el.draggable = true;
     el.title = t.name + (unsavedFileRows(t).length ? '  (저장 안 된 내용 있음)' : '') +
       (shared ? '\n\u26a0 같은 파일이 다른 탭에도 열려 있습니다' : '');
     el.innerHTML = '<span class="tname">' + esc(t.name) + '</span>' +
@@ -1472,6 +1471,34 @@ async function deleteTab(id) {
 }
 
 /* ================= 내보내기 / 가져오기 ================= */
+/**
+ * 읽어 온 파일 하나를 탭으로 만든다.
+ * ask 가 true 면 이미 열려 있을 때 물어본다 (여러 개를 열 때는 묻지 않는다).
+ * 돌려주는 값 : 'open' 새로 열었다 / 'same' 이미 열려 있었다 / 'skip' 그만두었다
+ */
+async function openOneFile(f, ask) {
+  const dup = findOpenRow(f.path);
+  if (dup) {
+    if (!ask) { goTab(dup.tab.id); return 'same'; }
+    const ans = await window.jj.confirm3(
+      '이 파일은 이미 탭 "' + dup.tab.name + '" 에 열려 있습니다.',
+      f.path + '\n\n' +
+      '두 탭에서 따로 고치면 나중에 저장한 쪽이 먼저 저장한 내용을 덮어씁니다.\n\n' +
+      '[예] 열려 있는 탭으로 가기    [아니오] 새 탭으로 또 열기    [취소] 그만두기');
+    if (ans === 'cancel') return 'skip';
+    if (ans === 'yes') { goTab(dup.tab.id); render(); return 'same'; }
+    toast('또 열었습니다 — 저장할 때 덮어쓰기 전에 물어봅니다');
+  }
+
+  // 파일 하나 = 글 블록 하나를 가진 새 탭
+  const row = normRow({ type: 'text', label: f.name || '글', text: f.text,
+    filePath: f.path, encoding: f.enc, savedText: f.text, fileStamp: f.stamp || null });
+  addTab(normTab({ name: uniqueName(f.name || '새 글'), rows: [row] }));
+  pushRecent('file', f.name || '글', f.path);
+  fitRowToPanel(row.id);
+  return 'open';
+}
+
 async function openTextFile() {
   busy = true;
   const r = await window.jj.openText();
@@ -1480,32 +1507,28 @@ async function openTextFile() {
     if (r && r.error) toast(r.error);
     return;
   }
-  // 이미 열어둔 파일이면 한 번 알려 준다 (모르고 두 탭에서 고치면 서로 덮어쓴다)
-  const dup = findOpenRow(r.path);
-  if (dup) {
-    const ans = await window.jj.confirm3(
-      '이 파일은 이미 탭 "' + dup.tab.name + '" 에 열려 있습니다.',
-      r.path + '\n\n' +
-      '두 탭에서 따로 고치면 나중에 저장한 쪽이 먼저 저장한 내용을 덮어씁니다.\n\n' +
-      '[예] 열려 있는 탭으로 가기    [아니오] 새 탭으로 또 열기    [취소] 그만두기');
-    if (ans === 'cancel') return;
-    if (ans === 'yes') {
-      goTab(dup.tab.id);
-      render();
-      toast('이미 열려 있는 탭으로 왔습니다');
-      return;
+
+  const files = Array.isArray(r.files) && r.files.length ? r.files : [r];
+  let opened = 0, same = 0;
+  busy = true;
+  try {
+    for (const f of files) {
+      const k = await openOneFile(f, files.length === 1);
+      if (k === 'open') opened++;
+      else if (k === 'same') same++;
     }
-    toast('또 열었습니다 — 저장할 때 덮어쓰기 전에 물어봅니다');
+  } finally {
+    busy = false;
   }
 
-  // 파일 하나 = 글 블록 하나를 가진 새 탭
-  const row = normRow({ type: 'text', label: r.name || '글', text: r.text,
-    filePath: r.path, encoding: r.enc, savedText: r.text, fileStamp: r.stamp || null });
-  const t = normTab({ name: uniqueName(r.name || '새 글'), rows: [row] });
-  addTab(t);
-  pushRecent('file', r.name || '글', r.path);
-  fitRowToPanel(row.id);
-  toast('열었습니다 (' + (r.enc || 'UTF-8') + ')');
+  render();
+  saveNow();
+  const bits = [];
+  if (opened) bits.push(opened + '개를 열었습니다' +
+    (files.length === 1 ? ' (' + (files[0].enc || 'UTF-8') + ')' : ''));
+  if (same) bits.push(same + '개는 이미 열려 있습니다');
+  if (r.error) bits.push('일부는 읽지 못했습니다');
+  if (bits.length) toast(bits.join(' · '));
 }
 
 /** 블록을 '패널 높이에 맞춤' 으로 바꾼다 (실제 px 는 그릴 때마다 다시 잰다) */
@@ -2125,7 +2148,7 @@ function renderIconbar() {
     const ti = typeof it.title === 'function' ? it.title() : it.title;
     let on = false;
     try { on = typeof it.on === 'function' ? !!it.on() : false; } catch (e) { on = false; }
-    h += '<button data-ic="' + id + '" data-at="' + i + '" draggable="true"' +
+    h += '<button data-ic="' + id + '" data-at="' + i + '"' +
          (on ? ' class="on"' : '') + ' title="' + esc(ti) + '">' + esc(ic) + '</button>';
   }
   bar.innerHTML = h;
@@ -2476,40 +2499,20 @@ function bindIconbar() {
     iconbarSettings();
   });
 
-  /* --- 끌어서 자리 옮기기 --- */
-  let from = -1;
-  bar.addEventListener('dragstart', (e) => {
-    const b = e.target.closest('button[data-ic]');
-    if (!b) return;
-    from = +b.dataset.at;
-    b.classList.add('dragging');
-    try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', b.dataset.ic); }
-    catch (err) { /* 무시 */ }
-  });
-  bar.addEventListener('dragover', (e) => {
-    if (from < 0) return;
-    e.preventDefault();
-    const b = e.target.closest('button[data-ic], .sep');
-    bar.querySelectorAll('.dropmark').forEach((x) => x.classList.remove('dropmark'));
-    if (b) b.classList.add('dropmark');
-  });
-  bar.addEventListener('drop', (e) => {
-    e.preventDefault();
-    const b = e.target.closest('button[data-ic]');
-    bar.querySelectorAll('.dropmark').forEach((x) => x.classList.remove('dropmark'));
-    if (from < 0 || !b) { from = -1; return; }
-    const to = +b.dataset.at;
-    if (to === from) { from = -1; return; }
+  /* --- 끌어서 자리 옮기기 (탭 줄과 같은 방식) --- */
+  startStripDrag(bar, 'button[data-ic]', (el, before, atEnd) => {
     const l = icList();
+    const from = +el.dataset.at;
+    if (from < 0 || from >= l.length) return;
     const [moved] = l.splice(from, 1);
+    let to = l.length;
+    if (!atEnd && before) {
+      let bi = +before.dataset.at;
+      if (bi > from) bi--;                 // 앞에서 하나 빠졌으니 한 칸 당긴다
+      if (bi >= 0 && bi <= l.length) to = bi;
+    }
     l.splice(to, 0, moved);
     icSave(l);
-    from = -1;
-  });
-  bar.addEventListener('dragend', () => {
-    bar.querySelectorAll('.dragging, .dropmark')
-       .forEach((x) => x.classList.remove('dragging', 'dropmark'));
-    from = -1;
   });
 
   renderIconbar();
@@ -4747,6 +4750,90 @@ function refreshResolved() {
   });
 }
 
+
+/* ================= 가로줄에서 자리 옮기기 =================
+   탭 줄·아이콘 줄처럼 가로로 늘어선 것을 마우스로 끌어 옮긴다.
+   HTML5 드래그를 쓰지 않는다 — 파일 끌어다 놓기를 받으려고 WebView2 의
+   드롭을 꺼 두었기 때문에, 창 안에서도 HTML5 드래그가 먹지 않는다.      */
+
+const DRAG_START_PX = 4;        // 이만큼 움직여야 '끄는 것' 으로 본다
+
+/**
+ * host  : 늘어선 것들을 담은 칸
+ * sel   : 옮길 수 있는 것들의 선택자
+ * onDrop: (끌고 온 것, 놓을 자리 앞의 것, 맨 뒤인가) => 실제로 옮기기
+ */
+function startStripDrag(host, sel, onDrop) {
+  let item = null, sx = 0, going = false, mark = null;
+
+  const clean = () => {
+    if (mark) { mark.remove(); mark = null; }
+    if (item) item.classList.remove('dragging');
+    item = null; going = false;
+  };
+
+  const showMark = (before, atEnd) => {
+    if (!mark) {
+      mark = document.createElement('div');
+      mark.className = 'dropline';
+      host.appendChild(mark);
+    }
+    const hr = host.getBoundingClientRect();
+    let x;
+    if (atEnd) {
+      const all = [...host.querySelectorAll(sel)];
+      const last = all[all.length - 1];
+      x = last ? last.getBoundingClientRect().right : hr.left + 4;
+    } else {
+      x = before.getBoundingClientRect().left;
+    }
+    mark.style.left = (x - hr.left + host.scrollLeft - 1) + 'px';
+    mark.style.top = '2px';
+    mark.style.height = (hr.height - 4) + 'px';
+  };
+
+  /** 지금 마우스 자리에서, 어느 것 '앞' 에 넣을지 고른다 */
+  const spotAt = (x) => {
+    const all = [...host.querySelectorAll(sel)].filter((e) => e !== item);
+    for (const e of all) {
+      const r = e.getBoundingClientRect();
+      if (x < r.left + r.width / 2) return { before: e, atEnd: false };
+    }
+    return { before: null, atEnd: true };
+  };
+
+  host.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    if (e.target.closest('button, input')) return;      // 닫기 단추 등은 그대로
+    const t = e.target.closest(sel);
+    if (!t) return;
+    item = t; sx = e.clientX; going = false;
+  });
+
+  document.addEventListener('mousemove', (e) => {
+    if (!item) return;
+    if (!going) {
+      if (Math.abs(e.clientX - sx) < DRAG_START_PX) return;
+      going = true;
+      item.classList.add('dragging');
+    }
+    e.preventDefault();
+    const s = spotAt(e.clientX);
+    showMark(s.before, s.atEnd);
+  });
+
+  document.addEventListener('mouseup', (e) => {
+    if (!item) return;
+    const was = item, moved = going;
+    const s = moved ? spotAt(e.clientX) : null;
+    clean();
+    if (moved && s) onDrop(was, s.before, s.atEnd);
+  });
+
+  // 창 밖으로 나가 버리면 깔끔히 정리
+  window.addEventListener('blur', clean);
+}
+
 function bindTabs() {
   const host = $('#tabs');
   host.addEventListener('click', (e) => {
@@ -4781,23 +4868,17 @@ function bindTabs() {
     tabMenu(t.dataset.id, e.clientX, e.clientY);
   });
 
-  let dragTab = null;
-  host.addEventListener('dragstart', (e) => {
-    const t = e.target.closest('.tab');
-    if (!t) return;
-    dragTab = t.dataset.id;
-    e.dataTransfer.effectAllowed = 'move';
-  });
-  host.addEventListener('dragover', (e) => { if (dragTab) e.preventDefault(); });
-  host.addEventListener('drop', (e) => {
-    const t = e.target.closest('.tab');
-    if (!dragTab || !t || t.dataset.id === dragTab) { dragTab = null; return; }
-    e.preventDefault();
-    const from = ws.tabs.findIndex((x) => x.id === dragTab);
-    let to = ws.tabs.findIndex((x) => x.id === t.dataset.id);
+  startStripDrag(host, '.tab', (el, before, atEnd) => {
+    const id = el.dataset.id;
+    const from = ws.tabs.findIndex((x) => x.id === id);
+    if (from < 0) return;
     const moved = ws.tabs.splice(from, 1)[0];
+    let to = ws.tabs.length;
+    if (!atEnd && before) {
+      const bi = ws.tabs.findIndex((x) => x.id === before.dataset.id);
+      if (bi >= 0) to = bi;
+    }
     ws.tabs.splice(to, 0, moved);
-    dragTab = null;
     render(); saveNow();
   });
 }

@@ -1381,3 +1381,21 @@ body.is-doc #toolbar { display: none; }
   color: var(--accent);
 }
 #iconbar button.on:hover { background: var(--bg3); }
+
+
+/* ================= 가로줄에서 자리 옮기기 ================= */
+#tabs, #iconbar { position: relative; }
+
+#tabs .dropline,
+#iconbar .dropline {
+  position: absolute;
+  width: 2px;
+  background: var(--accent);
+  border-radius: 1px;
+  pointer-events: none;
+  z-index: 10;
+  box-shadow: 0 0 4px var(--accent);
+}
+#tabs .tab.dragging,
+#iconbar button.dragging { opacity: .4; }
+#tabs .tab { user-select: none; }

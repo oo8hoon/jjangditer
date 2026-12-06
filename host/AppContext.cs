@@ -1255,22 +1255,46 @@ namespace JJ
             {
                 Title = "텍스트 파일 열기",
                 Filter = "텍스트 파일 (*.txt;*.log;*.conf;*.cfg;*.ini;*.md;*.sh)|*.txt;*.log;*.conf;*.cfg;*.ini;*.md;*.sh|모든 파일 (*.*)|*.*",
-                Multiselect = false,
+                Multiselect = true,                 // 여러 개를 한 번에
                 InitialDirectory = DefaultDir()
             })
             {
                 if (d.ShowDialog(panel) != DialogResult.OK) return new Dictionary<string, object> { { "ok", false } };
-                Remember(d.FileName);
-                string text, enc;
-                try { text = Store.ReadUserText(d.FileName, out enc); }
-                catch (Exception ex) { return new Dictionary<string, object> { { "ok", false }, { "error", ex.Message } }; }
+
+                var files = new List<object>();
+                string firstErr = null;
+                foreach (var f in d.FileNames)
+                {
+                    try
+                    {
+                        string text, enc;
+                        text = Store.ReadUserText(f, out enc);
+                        Remember(f);
+                        files.Add(new Dictionary<string, object> {
+                            { "name", Path.GetFileNameWithoutExtension(f) },
+                            { "path", f },
+                            { "text", text },
+                            { "enc", enc },
+                            { "stamp", StampOf(f) }
+                        });
+                    }
+                    catch (Exception ex) { if (firstErr == null) firstErr = f + " : " + ex.Message; }
+                }
+                if (files.Count == 0)
+                    return new Dictionary<string, object> {
+                        { "ok", false }, { "error", firstErr ?? "파일을 읽지 못했습니다" } };
+
+                // 하나만 골랐을 때도 예전처럼 쓸 수 있게 첫 파일 내용을 같이 돌려준다
+                var one = (Dictionary<string, object>)files[0];
                 return new Dictionary<string, object> {
                     { "ok", true },
-                    { "name", Path.GetFileNameWithoutExtension(d.FileName) },
-                    { "path", d.FileName },
-                    { "text", text },
-                    { "enc", enc },
-                    { "stamp", StampOf(d.FileName) }
+                    { "files", files.ToArray() },
+                    { "error", firstErr },
+                    { "name", one["name"] },
+                    { "path", one["path"] },
+                    { "text", one["text"] },
+                    { "enc", one["enc"] },
+                    { "stamp", one["stamp"] }
                 };
             }
         }
