@@ -146,6 +146,7 @@ namespace JJ
                 // 파일을 끌어다 놓으면 열어 준다.
                 // WebView2 가 받으면 파일 경로를 알 수 없으므로 창이 직접 받는다.
                 SetupDrop();
+                SetupAlarms();            // 알림 (에디터와 별개로 도는 기능)
 
                 c.WebMessageReceived += OnWebMessage;
                 c.NewWindowRequested += (s, e) =>
@@ -238,6 +239,122 @@ namespace JJ
         {
             var e = (Path.GetExtension(f) ?? "").ToLowerInvariant();
             return Array.IndexOf(TEXT_EXT, e) >= 0;
+        }
+
+
+        /* ================= 알림 (알람) =================
+           에디터와 별개로 도는 기능.
+           정해 둔 때가 되면 창을 띄워 알려 준다. 트레이에 숨어 있어도 울린다. */
+
+        List<Alarm> alarms = new List<Alarm>();
+        Timer alarmTimer;
+
+        void SetupAlarms()
+        {
+            alarms = AlarmStore.Load();
+            alarmTimer = new Timer { Interval = 10000 };      // 10초마다 살펴본다
+            alarmTimer.Tick += (s, e) => CheckAlarms();
+            alarmTimer.Start();
+            CheckAlarms();                                     // 켜자마자 지난 것이 있는지
+        }
+
+        /// <summary>때가 된 알림을 울린다</summary>
+        void CheckAlarms()
+        {
+            if (alarms == null || alarms.Count == 0) return;
+            var now = DateTime.Now;
+            var rang = false;
+
+            // 돌면서 고치므로 복사본으로 돈다
+            foreach (var a in alarms.ToArray())
+            {
+                if (a.Done || a.At > now) continue;
+
+                // 컴퓨터가 꺼져 있어 한참 지난 반복 알림은 다음 차례로 밀어 둔다
+                if (a.Repeat != "none" && (now - a.At).TotalHours > 24)
+                {
+                    while (a.At <= now && a.Advance()) { }
+                    rang = true;
+                    continue;
+                }
+
+                Ring(a);
+                rang = true;
+
+                if (!a.Advance()) a.Done = true;               // 한 번짜리는 끝
+            }
+
+            if (rang) { AlarmStore.Save(alarms); AlarmEvent("changed"); }
+        }
+
+        void Ring(Alarm a)
+        {
+            try
+            {
+                var pop = new AlarmPopup(a, appIcon);
+                pop.OnSnooze = (min) =>
+                {
+                    if (min <= 0) return;
+                    var again = new Alarm {
+                        Id = Guid.NewGuid().ToString("N").Substring(0, 10),
+                        Text = a.Text,
+                        At = DateTime.Now.AddMinutes(min),
+                        Repeat = "none"
+                    };
+                    alarms.Add(again);
+                    AlarmStore.Save(alarms);
+                    AlarmEvent("changed");
+                };
+                pop.Ring();
+            }
+            catch { }
+
+            // 트레이에서도 한 번 더 (다른 화면을 보고 있을 때를 위해)
+            try
+            {
+                if (tray != null)
+                    tray.ShowBalloonTip(8000, "짱디터 알림",
+                        string.IsNullOrEmpty(a.Text) ? "(내용 없음)" : a.Text, ToolTipIcon.Info);
+            }
+            catch { }
+        }
+
+        void AlarmEvent(string kind)
+        {
+            Post(new Dictionary<string, object> {
+                { "ev", "alarm" }, { "k", kind }, { "d", AlarmArray() } });
+        }
+
+        object[] AlarmArray()
+        {
+            var list = new List<object>();
+            foreach (var a in SortedAlarms()) list.Add(a.ToDict());
+            return list.ToArray();
+        }
+
+        List<Alarm> SortedAlarms()
+        {
+            var l = new List<Alarm>(alarms);
+            l.Sort((x, y) =>
+            {
+                if (x.Done != y.Done) return x.Done ? 1 : -1;   // 끝난 것은 뒤로
+                return x.At.CompareTo(y.At);
+            });
+            return l;
+        }
+
+        /// <summary>화면에서 넘어온 알림 하나를 넣거나 고친다</summary>
+        object AlarmPut(Dictionary<string, object> d)
+        {
+            var a = Alarm.FromDict(d);
+            if (a == null) return new Dictionary<string, object> {
+                { "ok", false }, { "error", "때를 알아볼 수 없습니다" } };
+
+            var i = alarms.FindIndex(x => x.Id == a.Id);
+            if (i >= 0) alarms[i] = a; else alarms.Add(a);
+            AlarmStore.Save(alarms);
+            return new Dictionary<string, object> { { "ok", true }, { "id", a.Id },
+                                                    { "list", AlarmArray() } };
         }
 
         void Post(object o)
@@ -361,6 +478,31 @@ namespace JJ
                 case "paste":
                     try { return Clipboard.ContainsText() ? Clipboard.GetText() : ""; }
                     catch { return ""; }
+
+                case "alarmList": return AlarmArray();
+
+                case "alarmPut":
+                    return AlarmPut(a.Count > 0 ? a[0] as Dictionary<string, object> : null);
+
+                case "alarmDel":
+                    {
+                        var id = S(a, 0);
+                        alarms.RemoveAll(x => x.Id == id);
+                        AlarmStore.Save(alarms);
+                        return AlarmArray();
+                    }
+
+                case "alarmClearDone":
+                    alarms.RemoveAll(x => x.Done);
+                    AlarmStore.Save(alarms);
+                    return AlarmArray();
+
+                case "alarmTest":
+                    {
+                        // 눈으로 바로 확인해 보는 용도
+                        Ring(new Alarm { Text = S(a, 0) ?? "시험 알림입니다", At = DateTime.Now });
+                        return true;
+                    }
 
                 case "dropInfo":
                     return new Dictionary<string, object> {

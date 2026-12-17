@@ -15,6 +15,7 @@
   const fifCbs = [];
   const fdCbs = [];
   const dropCbs = [];
+  const alarmCbs = [];
   let seq = 0;
 
   wv.addEventListener('message', function (e) {
@@ -26,6 +27,7 @@
     if (m.ev === 'fif') { fifCbs.forEach(function (cb) { cb(m.k, m.d); }); return; }
     if (m.ev === 'fd') { fdCbs.forEach(function (cb) { cb(m.k, m.d); }); return; }
     if (m.ev === 'drop') { dropCbs.forEach(function (cb) { cb(m.files || []); }); return; }
+    if (m.ev === 'alarm') { alarmCbs.forEach(function (cb) { cb(m.k, m.d || []); }); return; }
 
     const p = pending.get(m.id);
     if (!p) return;
@@ -67,6 +69,12 @@
     copy: (t) => call('copy', t == null ? '' : String(t)),
     paste: () => call('paste'),
     openUrl: (u) => call('openUrl', u),
+    alarmList: () => call('alarmList'),
+    alarmPut: (a) => call('alarmPut', a),
+    alarmDel: (id) => call('alarmDel', id),
+    alarmClearDone: () => call('alarmClearDone'),
+    alarmTest: (t) => call('alarmTest', t),
+    onAlarm: (cb) => { alarmCbs.push(cb); },
     dropInfo: () => call('dropInfo'),
     openDropped: (paths) => call('openDropped', paths),
     onDrop: (cb) => { dropCbs.push(cb); },

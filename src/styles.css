@@ -1399,3 +1399,119 @@ body.is-doc #toolbar { display: none; }
 #tabs .tab.dragging,
 #iconbar button.dragging { opacity: .4; }
 #tabs .tab { user-select: none; }
+
+
+/* ================= 알림 (알람) ================= */
+.alarmbox {
+  width: 340px;
+  max-width: calc(94vw - 24px);
+  box-sizing: border-box;
+  padding: 10px 12px 12px;
+  font-size: 11.5px;
+  overflow-x: hidden;
+}
+
+.alarmbox .alnew {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg3);
+  padding: 9px 10px 10px;
+}
+.alarmbox .alnew input,
+.alarmbox .alnew select {
+  box-sizing: border-box;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--fg);
+  padding: 5px 7px;
+  font: 11.5px/1.4 inherit;
+  outline: none;
+}
+.alarmbox .alnew input:focus,
+.alarmbox .alnew select:focus { border-color: var(--accent); }
+.alarmbox .alText { width: 100%; }
+
+.alarmbox .alrow {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 1fr;
+  gap: 5px;
+  margin-top: 6px;
+}
+.alarmbox .alrow input,
+.alarmbox .alrow select { width: 100%; }
+
+.alarmbox .alquick { display: flex; gap: 5px; margin-top: 7px; flex-wrap: wrap; }
+.alarmbox .alquick button {
+  flex: 1; min-width: 62px;
+  background: var(--bg2); border: 1px solid var(--line); color: var(--fg-dim);
+  border-radius: 4px; padding: 5px 2px; cursor: pointer; font-size: 11px;
+  font-family: inherit; white-space: nowrap;
+}
+.alarmbox .alquick button:hover { color: var(--accent); border-color: var(--accent); }
+
+.alarmbox .btnline { margin-top: 8px; }
+.alarmbox .btnline button {
+  width: 100%;
+  background: var(--accent); border: 1px solid var(--accent); color: #fff;
+  border-radius: 4px; padding: 7px 4px; cursor: pointer;
+  font-size: 11.5px; font-weight: 600; font-family: inherit;
+}
+.alarmbox .btnline button:hover { filter: brightness(1.1); }
+
+.alarmbox .alnote,
+.alarmbox .alnote2 {
+  color: var(--fg-dim);
+  font-size: 10.5px;
+  margin: 12px 0 5px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.alarmbox .alnote2 button {
+  margin-left: auto;
+  background: transparent; border: 1px solid var(--line); color: var(--fg-dim);
+  border-radius: 4px; padding: 2px 7px; cursor: pointer; font-size: 10px;
+  font-family: inherit;
+}
+.alarmbox .alnote2 button:hover { color: var(--danger); border-color: var(--danger); }
+
+.alarmbox .allist {
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--bg3);
+  max-height: 190px;
+  overflow-y: auto;
+}
+.alarmbox .allist.done { opacity: .55; max-height: 110px; }
+.alarmbox .alempty { color: var(--fg-dim); padding: 12px 10px; text-align: center; }
+
+.alarmbox .alitem {
+  position: relative;
+  padding: 7px 28px 7px 10px;
+  border-bottom: 1px solid var(--line);
+}
+.alarmbox .alitem:last-child { border-bottom: 0; }
+.alarmbox .alitem:hover { background: var(--bg2); }
+.alarmbox .altxt { color: var(--fg); overflow-wrap: anywhere; line-height: 1.45; }
+.alarmbox .alwhen { color: var(--fg-dim); font-size: 10.5px; margin-top: 2px; }
+.alarmbox .aldel {
+  position: absolute; right: 5px; top: 6px;
+  background: transparent; border: 1px solid transparent; border-radius: 4px;
+  color: var(--fg-dim); cursor: pointer; font-size: 10px; padding: 3px 5px;
+  font-family: inherit; line-height: 1;
+}
+.alarmbox .aldel:hover { background: var(--danger); border-color: var(--danger); color: #fff; }
+
+.alarmbox .alfoot {
+  margin-top: 11px;
+  color: var(--fg-dim);
+  font-size: 10.5px;
+  line-height: 1.6;
+}
+.alarmbox .alfoot button {
+  background: transparent; border: 1px solid var(--line); color: var(--fg-dim);
+  border-radius: 4px; padding: 3px 8px; cursor: pointer; font-size: 10.5px;
+  font-family: inherit; margin-top: 4px;
+}
+.alarmbox .alfoot button:hover { color: var(--accent); border-color: var(--accent); }

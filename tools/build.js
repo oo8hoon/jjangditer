@@ -139,7 +139,8 @@ function compile(webZip) {
     `-resource:${icon},icon.ico`,
     writeAssemblyInfo(),
     path.join(HOST, 'JJangditer.cs'),
-    path.join(HOST, 'AppContext.cs')
+    path.join(HOST, 'AppContext.cs'),
+    path.join(HOST, 'Alarm.cs')
   ];
   log('컴파일 중…');
   try {

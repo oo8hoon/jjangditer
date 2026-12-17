@@ -2115,13 +2115,19 @@ const IC_ALL = [
   { id: 'tpl',    ic: '\ud83d\udccb', label: '템플릿',
     title: '템플릿에서 새 탭 만들기',
     run: () => addTabMenu(60, 80) },
+  { id: 'alarm',  ic: '\u23f0', label: '알림',
+    title: () => (alarmPending()
+      ? '알림 — 기다리는 알림 ' + alarmPending() + '개'
+      : '알림 — 때가 되면 알려 줍니다'),
+    on: () => alarmPending() > 0,
+    run: () => openAlarms() },
   { id: 'icset',  ic: '\u22ef', label: '아이콘 편집', title: '이 줄에 둘 아이콘 고르기',
     run: () => iconbarSettings() }
 ];
 
 const IC_DEFAULT = ['open', 'save', 'saveas', '|', 'find', 'repl', 'fif', '|',
                     'undo', 'redo', '|', 'col', 'fit', 'copy', '|',
-                    'lineno', 'stamp', '|', 'theme', 'newtab'];
+                    'lineno', 'stamp', 'alarm', '|', 'theme', 'newtab'];
 
 function icById(id) { return IC_ALL.find((x) => x.id === id) || null; }
 
@@ -2480,6 +2486,214 @@ function colPlace(m) {
   const r = m.getBoundingClientRect();
   m.style.left = Math.max(4, Math.round((window.innerWidth - r.width) / 2)) + 'px';
   m.style.top = '70px';
+}
+
+
+/* ================= 알림 (알람) =================
+   에디터와 별개로 도는 기능.
+   내용과 때를 적어 두면 그때 윈도우 창으로 알려 준다.
+   실제로 때를 재고 창을 띄우는 일은 호스트가 한다 (짱디터가 숨어 있어도 울린다). */
+
+let alarmCache = [];
+
+function two2(n) { return (n < 10 ? '0' : '') + n; }
+
+/** Date → '2026-12-17 14:30' */
+function stampOf(d) {
+  return d.getFullYear() + '-' + two2(d.getMonth() + 1) + '-' + two2(d.getDate()) +
+         ' ' + two2(d.getHours()) + ':' + two2(d.getMinutes());
+}
+
+/** '2026-12-17 14:30' → Date (못 읽으면 null) */
+function parseStamp(t) {
+  const m = String(t || '').match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
+  if (!m) return null;
+  return new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], 0);
+}
+
+const REPEAT_NAME = { none: '한 번만', daily: '날마다', weekday: '평일마다', weekly: '주마다' };
+
+/** 남은 때를 사람 말로 */
+function untilText(at) {
+  const d = parseStamp(at);
+  if (!d) return '';
+  let s = Math.round((d.getTime() - Date.now()) / 1000);
+  if (s < 0) return '지났습니다';
+  if (s < 60) return '곧';
+  const m = Math.round(s / 60);
+  if (m < 60) return m + '분 뒤';
+  const h = Math.floor(m / 60);
+  if (h < 24) return h + '시간 ' + (m % 60 ? (m % 60) + '분 ' : '') + '뒤';
+  return Math.round(h / 24) + '일 뒤';
+}
+
+/** 오늘·내일처럼 읽기 쉽게 */
+function whenText(at) {
+  const d = parseStamp(at);
+  if (!d) return at;
+  const w = ['일', '월', '화', '수', '목', '금', '토'];
+  const t0 = new Date(); t0.setHours(0, 0, 0, 0);
+  const dd = new Date(d); dd.setHours(0, 0, 0, 0);
+  const day = Math.round((dd - t0) / 86400000);
+  const head = day === 0 ? '오늘' : day === 1 ? '내일'
+             : (d.getMonth() + 1) + '월 ' + d.getDate() + '일(' + w[d.getDay()] + ')';
+  return head + ' ' + two2(d.getHours()) + ':' + two2(d.getMinutes());
+}
+
+async function alarmRefresh() {
+  try { alarmCache = (await window.jj.alarmList()) || []; } catch (e) { alarmCache = []; }
+  return alarmCache;
+}
+
+/** 아직 울리지 않은 알림 수 */
+function alarmPending() {
+  return (alarmCache || []).filter((a) => !a.done).length;
+}
+
+/* ---------------- 알림 창 ---------------- */
+async function openAlarms() {
+  await alarmRefresh();
+
+  const m = $('#menu');
+  m.innerHTML = '';
+
+  const hd = document.createElement('div');
+  hd.className = 'hd abhd';
+  hd.innerHTML = '<span>알림</span><button class="abx" title="닫기 (Esc)">\u2715</button>';
+  hd.querySelector('.abx').addEventListener('click', closePopup);
+  m.appendChild(hd);
+
+  const box = document.createElement('div');
+  box.className = 'alarmbox';
+  m.appendChild(box);
+
+  const draw = () => {
+    const list = alarmCache || [];
+    const live = list.filter((a) => !a.done);
+    const done = list.filter((a) => a.done);
+
+    let h =
+      '<div class="alnew">' +
+        '<input class="alText" spellcheck="false" placeholder="알릴 내용 (예: UPS 업체 전화)">' +
+        '<div class="alrow">' +
+          '<input type="date" class="alDate">' +
+          '<input type="time" class="alTime">' +
+          '<select class="alRep">' +
+            '<option value="none">한 번만</option>' +
+            '<option value="daily">날마다</option>' +
+            '<option value="weekday">평일마다</option>' +
+            '<option value="weekly">주마다</option>' +
+          '</select>' +
+        '</div>' +
+        '<div class="alquick">' +
+          '<button data-q="10">10분 뒤</button>' +
+          '<button data-q="30">30분 뒤</button>' +
+          '<button data-q="60">1시간 뒤</button>' +
+          '<button data-q="tomorrow">내일 9시</button>' +
+        '</div>' +
+        '<div class="btnline"><button class="alAdd prim">알림 넣기</button></div>' +
+      '</div>';
+
+    h += '<div class="alnote">기다리는 알림 ' + live.length + '개</div>';
+    h += '<div class="allist">';
+    if (!live.length) {
+      h += '<div class="alempty">아직 없습니다. 위에서 하나 넣어 보세요.</div>';
+    }
+    for (const a of live) {
+      h += '<div class="alitem" data-id="' + esc(a.id) + '">' +
+             '<div class="altxt">' + esc(a.text || '(내용 없음)') + '</div>' +
+             '<div class="alwhen">' + esc(whenText(a.at)) + '  ·  ' + esc(untilText(a.at)) +
+               (a.repeat && a.repeat !== 'none'
+                 ? '  ·  ' + esc(REPEAT_NAME[a.repeat] || a.repeat) : '') +
+             '</div>' +
+             '<button class="aldel" title="지우기">\u2715</button>' +
+           '</div>';
+    }
+    h += '</div>';
+
+    if (done.length) {
+      h += '<div class="alnote2">끝난 알림 ' + done.length + '개' +
+           ' <button class="alclear">모두 지우기</button></div>';
+      h += '<div class="allist done">';
+      for (const a of done.slice(0, 5)) {
+        h += '<div class="alitem" data-id="' + esc(a.id) + '">' +
+               '<div class="altxt">' + esc(a.text || '(내용 없음)') + '</div>' +
+               '<div class="alwhen">' + esc(whenText(a.at)) + '</div>' +
+               '<button class="aldel" title="지우기">\u2715</button>' +
+             '</div>';
+      }
+      h += '</div>';
+    }
+
+    h += '<div class="alfoot">짱디터가 켜져 있어야 울립니다 (트레이에 숨어 있어도 됩니다)' +
+         ' <button class="altest">시험 삼아 울려 보기</button></div>';
+    box.innerHTML = h;
+
+    /* 기본값 : 10분 뒤 */
+    const d0 = new Date(Date.now() + 10 * 60000);
+    $('.alDate', box).value = d0.getFullYear() + '-' + two2(d0.getMonth() + 1) + '-' + two2(d0.getDate());
+    $('.alTime', box).value = two2(d0.getHours()) + ':' + two2(d0.getMinutes());
+
+    const put = async (at) => {
+      const text = $('.alText', box).value.trim();
+      if (!text) { toast('알릴 내용을 적어 주세요'); $('.alText', box).focus(); return; }
+      const r = await window.jj.alarmPut({
+        id: '', text: text, at: at, repeat: $('.alRep', box).value
+      });
+      if (!r || !r.ok) { toast((r && r.error) || '알림을 넣지 못했습니다'); return; }
+      alarmCache = r.list || alarmCache;
+      $('.alText', box).value = '';
+      draw();
+      renderIconbar();
+      toast(whenText(at) + ' 에 알려 드립니다');
+    };
+
+    $('.alAdd', box).addEventListener('click', () => {
+      const dv = $('.alDate', box).value, tv = $('.alTime', box).value;
+      if (!dv || !tv) { toast('날짜와 시간을 골라 주세요'); return; }
+      put(dv + ' ' + tv);
+    });
+    $('.alText', box).addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); $('.alAdd', box).click(); }
+    });
+
+    box.querySelectorAll('.alquick button').forEach((b) => {
+      b.addEventListener('click', () => {
+        let d;
+        if (b.dataset.q === 'tomorrow') {
+          d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0);
+        } else {
+          d = new Date(Date.now() + (+b.dataset.q) * 60000);
+        }
+        put(stampOf(d));
+      });
+    });
+
+    box.querySelectorAll('.aldel').forEach((b) => {
+      b.addEventListener('click', async () => {
+        const id = b.closest('.alitem').dataset.id;
+        alarmCache = (await window.jj.alarmDel(id)) || [];
+        draw(); renderIconbar();
+      });
+    });
+    const clr = box.querySelector('.alclear');
+    if (clr) clr.addEventListener('click', async () => {
+      alarmCache = (await window.jj.alarmClearDone()) || [];
+      draw(); renderIconbar();
+    });
+    box.querySelector('.altest').addEventListener('click', () => {
+      window.jj.alarmTest('시험 알림입니다 — 이렇게 뜹니다');
+      toast('알림 창을 띄워 봤습니다');
+    });
+  };
+  draw();
+
+  m.classList.remove('hidden');
+  const r = m.getBoundingClientRect();
+  m.style.left = Math.max(4, Math.round((window.innerWidth - r.width) / 2)) + 'px';
+  m.style.top = '58px';
+  popupOpen = true;
+  setTimeout(() => { const i = $('.alText', box); if (i) i.focus(); }, 30);
 }
 
 function bindIconbar() {
@@ -4370,6 +4584,8 @@ const MENUS = [
         }
       },
       { sep: true },
+      { icon: '⏰', label: '알림…', tag: '때가 되면 알려 줍니다', onClick: () => openAlarms() },
+      { sep: true },
       { icon: '⟳', label: '업데이트 확인', onClick: () => { toast('확인 중…'); window.jj.checkUpdate(); } },
       { icon: '⚙', label: '업데이트 설정…', onClick: () => updateSettings(60, 120) },
       { sep: true },
@@ -5162,6 +5378,12 @@ function applyState(s) {
 
   // 창에 파일을 떨어뜨리면 연다
   if (window.jj.onDrop) window.jj.onDrop(openDroppedFiles);
+
+  // 알림 : 목록을 받아 두고, 울리거나 바뀌면 아이콘을 고쳐 그린다
+  if (window.jj.onAlarm) {
+    window.jj.onAlarm((k, d) => { alarmCache = d || []; renderIconbar(); });
+  }
+  if (window.jj.alarmList) alarmRefresh().then(renderIconbar);
 
   // 파일 찾기 진행 상황
   if (window.jj.onFindProgress) {
