@@ -2226,7 +2226,15 @@ function iconbarSettings() {
   box.className = 'icset';
   m.appendChild(box);
 
-  const draw = () => {
+  /**
+   * 목록을 다시 그린다.
+   * at  : 이 자리의 아이콘에 커서를 두고 보이게 한다 (옮긴 아이콘)
+   * sel : 그 줄에서 어느 단추에 커서를 둘지 ('.icup' / '.icdn')
+   */
+  const draw = (at, sel) => {
+    const now0 = box.querySelector('.icnow');
+    const keepIcScroll = now0 ? now0.scrollTop : 0;      // 스크롤이 맨 위로 튀지 않게
+
     const list = icList();
     const used = {};
     for (const id of list) used[id] = true;
@@ -2270,22 +2278,46 @@ function iconbarSettings() {
     box.innerHTML = h;
 
     box.querySelectorAll('.icrow').forEach((el) => {
-      const at = +el.dataset.at;
+      const i = +el.dataset.at;
       el.querySelector('.icup').addEventListener('click', () => {
-        const l = icList(); if (at <= 0) return;
-        [l[at - 1], l[at]] = [l[at], l[at - 1]]; icSave(l); draw();
+        const l = icList(); if (i <= 0) return;
+        [l[i - 1], l[i]] = [l[i], l[i - 1]];
+        icSave(l);
+        draw(i - 1, '.icup');          // 옮겨 간 자리에 커서를 둔다
       });
       el.querySelector('.icdn').addEventListener('click', () => {
-        const l = icList(); if (at >= l.length - 1) return;
-        [l[at + 1], l[at]] = [l[at], l[at + 1]]; icSave(l); draw();
+        const l = icList(); if (i >= l.length - 1) return;
+        [l[i + 1], l[i]] = [l[i], l[i + 1]];
+        icSave(l);
+        draw(i + 1, '.icdn');
       });
       el.querySelector('.icdel').addEventListener('click', () => {
-        const l = icList(); l.splice(at, 1); icSave(l); draw();
+        const l = icList(); l.splice(i, 1);
+        icSave(l);
+        draw(Math.min(i, l.length - 1), '.icdel');
       });
     });
+
+    /* 스크롤 자리를 되돌리고, 방금 옮긴 아이콘을 보이게 + 커서도 거기에 */
+    const nowBox = box.querySelector('.icnow');
+    if (nowBox) {
+      nowBox.scrollTop = keepIcScroll;
+      if (at != null && at >= 0) {
+        const row = nowBox.querySelector('.icrow[data-at="' + at + '"]');
+        if (row) {
+          row.classList.add('moved');
+          try { row.scrollIntoView({ block: 'nearest' }); } catch (e) { /* 무시 */ }
+          const b = sel ? row.querySelector(sel) : null;
+          if (b && !b.disabled) { try { b.focus(); } catch (e) { /* 무시 */ } }
+          setTimeout(() => row.classList.remove('moved'), 500);
+        }
+      }
+    }
     box.querySelectorAll('.icadd').forEach((b) => {
       b.addEventListener('click', () => {
-        const l = icList(); l.push(b.dataset.id); icSave(l); draw();
+        const l = icList(); l.push(b.dataset.id);
+        icSave(l);
+        draw(l.length - 1, '.icup');      // 방금 넣은 것이 보이게
       });
     });
     box.querySelector('.icreset').addEventListener('click', () => {

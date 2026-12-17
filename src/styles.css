@@ -1533,3 +1533,15 @@ body.is-doc #toolbar { display: none; }
   padding: 0 4px;
   margin-left: 2px;
 }
+
+
+/* 방금 옮긴 아이콘을 잠깐 짚어 준다 */
+.icset .icrow.moved {
+  background: var(--accent-dim);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.icset .icrow button:focus-visible,
+.icset .icrow button:focus {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
