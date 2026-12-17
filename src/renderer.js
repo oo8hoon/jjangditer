@@ -96,6 +96,7 @@ function defaultUi() {
            mono: 'gulim', monoSize: 13, monoLh: 1.45,
            iconbar: null,                    // null = 기본 차례
            lineNo: false,                    // 글 칸 왼쪽 줄 번호
+           iconSeen: null,                   // 사용자에게 보여 준 아이콘 아이디들
            // 글 끝에서 멈추지 않고 더 내려갈 수 있게 (울트라에디트와 같은 방식)
            pastEnd: true };
 }
@@ -2175,6 +2176,41 @@ function icSave(list) {
   saveNow();
 }
 
+
+/* ---------------- 새로 생긴 아이콘 알려 주기 ----------------
+   아이콘 줄을 한 번 꾸미고 나면 그 차례가 설정에 굳는다.
+   그래서 나중에 기능이 늘어도 그 아이콘을 모르고 지나치게 된다.
+   새로 생긴 것이 있으면 한 번 알려 주고, 꾸미기 창에 '새' 로 표시한다. */
+
+/** 아직 한 번도 본 적 없는 아이콘 아이디들 */
+function newIconIds() {
+  if (!ws) return [];
+  const seen = Array.isArray(ws.ui.iconSeen) ? ws.ui.iconSeen : [];
+  const mine = icList();
+  return IC_ALL
+    .map((x) => x.id)
+    .filter((id) => id !== 'icset' && mine.indexOf(id) < 0 && seen.indexOf(id) < 0);
+}
+
+/** 봤다고 적어 둔다 */
+function markIconsSeen() {
+  if (!ws) return;
+  ws.ui.iconSeen = IC_ALL.map((x) => x.id);
+  saveNow();
+}
+
+/** 켤 때 한 번 알려 준다 (직접 꾸민 사람에게만) */
+function tellNewIcons() {
+  if (!ws) return;
+  // 처음 쓰는 사람은 기본 차례에 다 들어 있으니 알릴 것이 없다
+  if (!Array.isArray(ws.ui.iconSeen)) { markIconsSeen(); return; }
+  const fresh = newIconIds();
+  if (!fresh.length) return;
+  const names = fresh.map((id) => (icById(id) || {}).label).filter(Boolean);
+  toast('새 아이콘 ' + fresh.length + '개 (' + names.slice(0, 3).join(', ') +
+        (names.length > 3 ? ' 외' : '') + ') — [보기 → 아이콘 줄 꾸미기] 에서 넣을 수 있습니다');
+}
+
 /** 아이콘 줄 꾸미기 창 */
 function iconbarSettings() {
   const m = $('#menu');
@@ -2215,10 +2251,15 @@ function iconbarSettings() {
     h += '</div>';
 
     const rest = IC_ALL.filter((x) => !used[x.id]);
-    h += '<div class="icnote2">넣을 수 있는 것 — 눌러서 맨 뒤에 넣습니다</div><div class="icpool">';
+    const fresh = newIconIds();
+    h += '<div class="icnote2">넣을 수 있는 것 — 눌러서 맨 뒤에 넣습니다' +
+         (fresh.length ? ' <b class="icnew">새로 생긴 것 ' + fresh.length + '개</b>' : '') +
+         '</div><div class="icpool">';
     for (const it of rest) {
       const ic = typeof it.ic === 'function' ? it.ic() : it.ic;
-      h += '<button class="icadd" data-id="' + it.id + '" title="' + esc(it.label) + '">' +
+      const isNew = fresh.indexOf(it.id) >= 0;
+      h += '<button class="icadd' + (isNew ? ' fresh' : '') + '" data-id="' + it.id +
+             '" title="' + esc(it.label) + (isNew ? ' (새로 생긴 기능)' : '') + '">' +
              esc(ic) + '<em>' + esc(it.label) + '</em></button>';
     }
     h += '<button class="icadd" data-id="|" title="구분선 넣기">\u2502<em>구분선</em></button>';
@@ -2253,6 +2294,7 @@ function iconbarSettings() {
     box.querySelector('.icdone').addEventListener('click', closePopup);
   };
   draw();
+  markIconsSeen();        // 한 번 보여 줬으니 '새' 표시는 다음부터 빼 준다
 
   m.classList.remove('hidden');
   const r = m.getBoundingClientRect();
@@ -5384,6 +5426,9 @@ function applyState(s) {
     window.jj.onAlarm((k, d) => { alarmCache = d || []; renderIconbar(); });
   }
   if (window.jj.alarmList) alarmRefresh().then(renderIconbar);
+
+  // 새로 생긴 아이콘이 있으면 한 번 알려 준다
+  setTimeout(tellNewIcons, 1500);
 
   // 파일 찾기 진행 상황
   if (window.jj.onFindProgress) {

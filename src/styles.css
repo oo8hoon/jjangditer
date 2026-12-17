@@ -1515,3 +1515,21 @@ body.is-doc #toolbar { display: none; }
   font-family: inherit; margin-top: 4px;
 }
 .alarmbox .alfoot button:hover { color: var(--accent); border-color: var(--accent); }
+
+
+/* 새로 생긴 아이콘은 꾸미기 창에서 눈에 띄게 */
+.icset .icnote2 .icnew { color: var(--accent); font-weight: 600; }
+.icset .icadd.fresh {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-dim);
+}
+.icset .icadd.fresh::after {
+  content: '새';
+  font-size: 9px;
+  background: var(--accent);
+  color: #fff;
+  border-radius: 7px;
+  padding: 0 4px;
+  margin-left: 2px;
+}
