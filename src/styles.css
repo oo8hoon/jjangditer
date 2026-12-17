@@ -1432,14 +1432,28 @@ body.is-doc #toolbar { display: none; }
 .alarmbox .alnew select:focus { border-color: var(--accent); }
 .alarmbox .alText { width: 100%; }
 
+/* 날짜·시간은 한 줄, 반복은 그 아래 한 줄.
+   한 줄에 셋을 넣으면 '한 번만 / 날마다' 가 잘린다. */
 .alarmbox .alrow {
   display: grid;
-  grid-template-columns: 1.2fr 1fr 1fr;
+  grid-template-columns: 1fr 1fr;
   gap: 5px;
   margin-top: 6px;
 }
-.alarmbox .alrow input,
-.alarmbox .alrow select { width: 100%; }
+.alarmbox .alrow input { width: 100%; min-width: 0; }
+
+.alarmbox .alrow2 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 6px;
+}
+.alarmbox .alrow2 > span {
+  flex: none;
+  font-size: 10.5px;
+  color: var(--fg-dim);
+}
+.alarmbox .alrow2 select { flex: 1; min-width: 0; }
 
 .alarmbox .alquick { display: flex; gap: 5px; margin-top: 7px; flex-wrap: wrap; }
 .alarmbox .alquick button {

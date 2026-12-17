@@ -2652,6 +2652,9 @@ async function openAlarms() {
         '<div class="alrow">' +
           '<input type="date" class="alDate">' +
           '<input type="time" class="alTime">' +
+        '</div>' +
+        '<div class="alrow2">' +
+          '<span>반복</span>' +
           '<select class="alRep">' +
             '<option value="none">한 번만</option>' +
             '<option value="daily">날마다</option>' +
